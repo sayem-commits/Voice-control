@@ -85,16 +85,26 @@ jobs:
       - name: Smoke test portable staging build
         shell: pwsh
         run: |
+          function Check-Exe($label, $expected, $arguments) {
+            Write-Host "--- smoke: $label"
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $out = & $exe @arguments 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+            Write-Host $out
+            if ($code -ne $expected) {
+              $msg = "$label : exit $code, expected $expected"
+              Write-Host "::error title=Smoke test failed::$($msg -replace '%', '%25' -replace "`r|`n", ' ')"
+              throw $msg
+            }
+          }
           $exe = ".\staging\voice-control.exe"
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "--version failed" }
-          & $exe --list-commands | Select-Object -First 4
-          & $exe --simulate-text "open chrome" --dry-run --audit-log "$env:RUNNER_TEMP\audit.jsonl"
-          if ($LASTEXITCODE -ne 0) { throw "simulate 'open chrome' should route (exit 0), got $LASTEXITCODE" }
-          & $exe --simulate-text "scroll down" --dry-run --audit-log "$env:RUNNER_TEMP\audit.jsonl"
-          if ($LASTEXITCODE -ne 0) { throw "simulate 'scroll down' should route (exit 0), got $LASTEXITCODE" }
-          & $exe --simulate-text "open spotify" --dry-run --audit-log "$env:RUNNER_TEMP\audit.jsonl"
-          if ($LASTEXITCODE -ne 3) { throw "simulate 'open spotify' must be rejected with exit 3, got $LASTEXITCODE" }
+          Check-Exe "--version" 0 @("--version")
+          Check-Exe "--list-commands" 0 @("--list-commands")
+          Check-Exe "simulate open chrome" 0 @("--simulate-text", "open chrome", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
+          Check-Exe "simulate scroll down" 0 @("--simulate-text", "scroll down", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
+          Check-Exe "simulate open spotify (rejected)" 3 @("--simulate-text", "open spotify", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
           $audit = Get-Content "$env:RUNNER_TEMP\audit.jsonl" -Raw
           if ($audit -notmatch '"intent":"open_app"') { throw "audit log missing open_app decision" }
           if ($audit -notmatch '"outcome":"no_match"') { throw "audit log missing no_match decision" }
@@ -117,8 +127,14 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:LOCALAPPDATA\Programs\VoiceControl\voice-control.exe"
-          & $exe --simulate-text "open chrome" --dry-run --audit-log "$env:RUNNER_TEMP\installed-audit.jsonl"
-          if ($LASTEXITCODE -ne 0) { throw "installed app simulate failed with $LASTEXITCODE" }
+          $out = & $exe --simulate-text "open chrome" --dry-run --audit-log "$env:RUNNER_TEMP\installed-audit.jsonl" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) {
+            $msg = "installed app simulate exited $code, expected 0"
+            Write-Host "::error title=Installed smoke test failed::$($msg -replace '%', '%25')"
+            throw $msg
+          }
           Write-Host "Installed-app smoke test passed."
 
       - name: Uninstall silently and verify removal
