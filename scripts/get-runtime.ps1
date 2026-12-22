@@ -26,6 +26,7 @@ param(
     [switch]$SkipRedist
 )
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"  # avoid slow progress rendering on large downloads
 
 New-Item -ItemType Directory -Force -Path $OutDir, $RedistDir | Out-Null
 $zipName = "vosk-win64-$VoskVersion.zip"

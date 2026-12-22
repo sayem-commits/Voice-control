@@ -16,6 +16,7 @@ param(
     [switch]$Force
 )
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"  # avoid slow progress rendering on large downloads
 
 $ModelName = "vosk-model-small-en-us-0.15"
 $Url = "https://alphacephei.com/vosk/models/$ModelName.zip"

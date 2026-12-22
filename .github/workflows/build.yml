@@ -31,11 +31,19 @@ jobs:
 
       - name: Fetch Vosk runtime + VC++ redistributable
         shell: pwsh
-        run: ./scripts/get-runtime.ps1
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          $ProgressPreference = 'SilentlyContinue'
+          try { ./scripts/get-runtime.ps1 }
+          catch { Write-Host "::error title=Fetch Vosk runtime failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
 
       - name: Fetch speech model (CI staging only, never committed)
         shell: pwsh
-        run: ./scripts/get-model.ps1
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          $ProgressPreference = 'SilentlyContinue'
+          try { ./scripts/get-model.ps1 }
+          catch { Write-Host "::error title=Fetch speech model failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
 
       - name: Build release binary
         shell: pwsh
@@ -45,7 +53,10 @@ jobs:
 
       - name: Stage portable bundle
         shell: pwsh
-        run: ./scripts/stage-bundle.ps1 -WithModel
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          try { ./scripts/stage-bundle.ps1 -WithModel }
+          catch { Write-Host "::error title=Stage bundle failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
 
       - name: Install Inno Setup 6
         shell: pwsh
