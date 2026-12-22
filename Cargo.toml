@@ -1,0 +1,34 @@
+[package]
+name = "voice-control"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "Standalone offline Windows 10 desktop voice controller (local Vosk grammar engine, deterministic router, allowlisted execution)"
+license = "MIT"
+homepage = "https://github.com/sayem-commits/Voice-control"
+repository = "https://github.com/sayem-commits/Voice-control"
+
+# The core (router, config, gate, audit, executor policy) has zero
+# dependencies so it can be built and tested anywhere with
+# `cargo test --no-default-features`. Native/platform pieces are opt-in
+# features so the offline core never needs crates.io to be verified.
+[dependencies]
+cpal = { version = "0.15", optional = true }
+enigo = { version = "0.2", optional = true }
+vosk = { version = "0.3", optional = true }
+
+[features]
+default = []
+# Microphone capture via cpal (WASAPI on Windows).
+audio-cpal = ["dep:cpal"]
+# Synthetic keyboard/mouse input via enigo (executor worker thread only).
+enigo-exec = ["dep:enigo"]
+# Embedded local speech recognition via the Vosk C API (libvosk).
+# Requires libvosk (see scripts/get-runtime.ps1 and docs/BUNDLING.md).
+vosk-engine = ["dep:vosk"]
+# Convenience bundle for the real Windows 10 x64 build:
+#   cargo build --release --target x86_64-pc-windows-msvc --features windows-live
+windows-live = ["audio-cpal", "enigo-exec", "vosk-engine"]
+
+[profile.release]
+strip = "symbols"

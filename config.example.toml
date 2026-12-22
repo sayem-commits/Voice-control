@@ -1,0 +1,86 @@
+# VoiceControl configuration — example.
+#
+# Copy to config.toml next to voice-control.exe (the installer does this
+# for you and never overwrites an existing config on upgrade).
+#
+# Format: a documented TOML subset understood by the built-in parser —
+# [sections], key = value, "strings", true/false, numbers, and
+# arrays of strings. Voice input can NEVER change this file; only you can.
+# Every app below must be explicitly allowlisted here before its voice
+# commands will execute. Anything not listed is denied and audit-logged.
+
+[gate]
+# How the microphone is gated. Push-to-talk is the default because the
+# audio stream is fully paused while idle (near-zero idle CPU and no
+# chance of reacting to background speech/TV).
+#   "push-to-talk" : Ctrl+Alt+V (or tray click) opens a short window
+#   "wake-word"    : say the wake word first, then the command
+#   "always"       : command grammar always listening (least safe, test only)
+mode = "push-to-talk"
+wake_word = "computer"
+# Seconds a push-to-talk / post-wake-word window stays open.
+ptt_window_secs = 6
+wake_window_secs = 8
+
+[recognition]
+# Minimum mean word confidence (0.0..=1.0) from the speech engine.
+min_confidence = 0.70
+# Fuzzy (near-miss) text matches must clear this higher bar.
+fuzzy_min_confidence = 0.85
+
+[cooldowns]
+# Minimum gap between two executions of the same intent+app.
+default_ms = 800
+# Identical transcript repeated inside this window is dropped as a duplicate.
+duplicate_ms = 1500
+# Shorter cooldown for scroll intents so repeated "scroll down" after a
+# pause still feels responsive, without double-firing on one utterance.
+scroll_ms = 350
+
+[executor]
+# true = resolve and audit everything, but perform no OS actions.
+dry_run = false
+# Intent-level allowlist. Remove a name here to disable that class of
+# command entirely (the denial is written to the audit log).
+allowed = ["open_app", "close_app", "exit_app", "back", "forward", "scroll_up", "scroll_down", "page_up", "page_down", "media_play_pause", "media_stop", "media_next_track", "media_previous_track", "volume_up", "volume_down", "volume_mute", "minimize_window", "maximize_window", "restore_window", "close_window", "new_tab", "close_tab", "switch_window", "list_commands"]
+
+# --- Allowlisted applications -------------------------------------------
+# exe must be an absolute path to a .exe. Voice commands map only to
+# these fixed entries: no shell, no user-supplied arguments, ever.
+# args are static configuration, never derived from speech.
+
+[apps.chrome]
+exe = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+aliases = ["chrome", "google chrome"]
+args = []
+allow_launch = true
+allow_close = true
+allow_exit = true
+close_timeout_ms = 1500
+
+[apps.notepad]
+exe = "C:\\Windows\\System32\\notepad.exe"
+aliases = ["notepad"]
+args = []
+allow_launch = true
+allow_close = true
+allow_exit = true
+close_timeout_ms = 1500
+
+[apps.calculator]
+exe = "C:\\Windows\\System32\\calc.exe"
+aliases = ["calculator", "calc"]
+args = []
+allow_launch = true
+allow_close = true
+allow_exit = true
+close_timeout_ms = 1500
+
+# Example of a launch-only app (voice can open it, never close it):
+# [apps.spotify]
+# exe = "C:\\Users\\you\\AppData\\Roaming\\Spotify\\Spotify.exe"
+# aliases = ["spotify"]
+# args = []
+# allow_launch = true
+# allow_close = false
+# allow_exit = false

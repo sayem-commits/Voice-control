@@ -1,0 +1,189 @@
+name: build-windows
+
+# Builds the release binary for Windows 10 x64, stages the exact
+# runtime bundle (docs/BUNDLING.md), compiles the Inno Setup installer,
+# smoke-tests the portable staging build AND the installed app, then
+# verifies a silent uninstall actually removes the install.
+# The downloaded model/runtime are used only inside CI staging — they
+# are never committed to the repository.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable, MSVC x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Logic tests (dependency-free core)
+        run: cargo test --no-default-features
+
+      - name: Fetch Vosk runtime + VC++ redistributable
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          $ProgressPreference = 'SilentlyContinue'
+          try { ./scripts/get-runtime.ps1 }
+          catch { Write-Host "::error title=Fetch Vosk runtime failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
+
+      - name: Fetch speech model (CI staging only, never committed)
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          $ProgressPreference = 'SilentlyContinue'
+          try { ./scripts/get-model.ps1 }
+          catch { Write-Host "::error title=Fetch speech model failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
+
+      - name: Build release binary
+        shell: pwsh
+        env:
+          VOSK_LIB_PATH: ${{ github.workspace }}\runtime\vosk-lib
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "cargo-build.log"
+          cargo build --release --target x86_64-pc-windows-msvc --features windows-live *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            $errLines = Select-String -Path $log -Pattern 'error(\[|:)|LINK|fatal|LNK[0-9]+' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+            $tail = ($errLines -join "`n")
+            if (-not $tail) { $tail = (Get-Content $log -Tail 20) -join "`n" }
+            $msg = $tail -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
+            Write-Host "::error title=Release build failed::$msg"
+            exit $LASTEXITCODE
+          }
+
+      - name: Stage portable bundle
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          try { ./scripts/stage-bundle.ps1 -WithModel }
+          catch { Write-Host "::error title=Stage bundle failed::$($_.Exception.Message -replace "`r|`n", ' ')"; throw }
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = @("$env:ProgramFiles\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found after choco install" }
+          $staging = (Resolve-Path "staging").Path
+          & $iscc "installer\voice-control.iss" "/DBuildDir=$staging" "/DMyAppVersion=0.1.0"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+          if (-not (Test-Path "dist-installer\VoiceControl-Setup-0.1.0.exe")) { throw "installer artifact missing" }
+
+      - name: Smoke test portable staging build
+        shell: pwsh
+        run: |
+          $exe = ".\staging\voice-control.exe"
+          $auditPath = Join-Path $env:RUNNER_TEMP "audit.jsonl"
+          function Check-Exe($label, $expected, $arguments) {
+            Write-Host "--- smoke: $label"
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $out = & $exe @arguments 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+            Write-Host $out
+            if ($code -ne $expected) {
+              throw "$label : exit $code, expected $expected; output: $($out.Substring(0, [Math]::Min(300, $out.Length)) -replace "`r|`n", ' ')"
+            }
+          }
+          try {
+            Check-Exe "--version" 0 @("--version")
+            Check-Exe "--list-commands" 0 @("--list-commands")
+            Check-Exe "simulate open chrome" 0 @("--simulate-text", "open chrome", "--dry-run", "--audit-log", $auditPath)
+            Check-Exe "simulate scroll down" 0 @("--simulate-text", "scroll down", "--dry-run", "--audit-log", $auditPath)
+            Check-Exe "simulate open spotify (rejected)" 3 @("--simulate-text", "open spotify", "--dry-run", "--audit-log", $auditPath)
+            $auditExists = Test-Path $auditPath
+            $auditLen = if ($auditExists) { (Get-Item $auditPath).Length } else { -1 }
+            $audit = if ($auditExists) { Get-Content $auditPath -Raw } else { "" }
+            $preview = ($audit.Substring(0, [Math]::Min(300, $audit.Length)) -replace "`r|`n", ' ')
+            if ($audit -notmatch '"intent":"open_app"') {
+              throw "audit log missing open_app decision (exists=$auditExists len=$auditLen preview: $preview)"
+            }
+            if ($audit -notmatch '"outcome":"no_match"') {
+              throw "audit log missing no_match decision (exists=$auditExists len=$auditLen preview: $preview)"
+            }
+            # GH's pwsh wrapper propagates $LASTEXITCODE as the step
+            # result; the rejected simulate above left it at 3, which
+            # would fail the step despite all checks passing. Reset
+            # it with a clean exit-0 invocation.
+            & $exe --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "exit-code reset check failed" }
+            Write-Host "Portable smoke tests passed."
+          } catch {
+            $detail = $_.Exception.Message -replace '%', '%25' -replace "`r|`n", ' '
+            Write-Host "::error title=Portable smoke failed::$detail"
+            throw
+          }
+
+      - name: Install silently (per-user)
+        shell: pwsh
+        run: |
+          $setup = "dist-installer\VoiceControl-Setup-0.1.0.exe"
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          $installDir = "$env:LOCALAPPDATA\Programs\VoiceControl"
+          if (-not (Test-Path "$installDir\voice-control.exe")) { throw "installed exe missing at $installDir" }
+          if (-not (Test-Path "$installDir\libvosk.dll")) { throw "libvosk.dll missing from install" }
+          if (-not (Test-Path "$installDir\config.toml")) { throw "config.toml missing from install" }
+          if (-not (Test-Path "$installDir\models\vosk-model-small-en-us-0.15\am\final.mdl")) { throw "speech model missing from install" }
+          Write-Host "Silent install verified at $installDir"
+
+      - name: Smoke test installed app
+        shell: pwsh
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\VoiceControl\voice-control.exe"
+          $out = & $exe --simulate-text "open chrome" --dry-run --audit-log "$env:RUNNER_TEMP\installed-audit.jsonl" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) {
+            $msg = "installed app simulate exited $code, expected 0"
+            Write-Host "::error title=Installed smoke test failed::$($msg -replace '%', '%25')"
+            throw $msg
+          }
+          Write-Host "Installed-app smoke test passed."
+
+      - name: Uninstall silently and verify removal
+        shell: pwsh
+        run: |
+          $installDir = "$env:LOCALAPPDATA\Programs\VoiceControl"
+          $unins = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $unins)) { throw "unins000.exe missing" }
+          $p = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstaller exited with $($p.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path "$installDir\voice-control.exe") -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+          }
+          if (Test-Path "$installDir\voice-control.exe") { throw "voice-control.exe still present after uninstall" }
+          Write-Host "Uninstall verified: install removed."
+
+      - name: Upload installer + portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceControl-win-x64
+          path: |
+            dist-installer/VoiceControl-Setup-0.1.0.exe
+          if-no-files-found: error
+
+      - name: Upload portable bundle
+        shell: pwsh
+        run: Compress-Archive -Path "staging\*" -DestinationPath "VoiceControl-portable-win-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceControl-portable-win-x64
+          path: VoiceControl-portable-win-x64.zip
+          if-no-files-found: error

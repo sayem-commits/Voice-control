@@ -1,0 +1,29 @@
+# Rust build output
+/target/
+
+# Speech model (downloaded by scripts/get-model.ps1; ~40 MB, never commit)
+/models/
+*.zip
+
+# Native Vosk runtime (downloaded by scripts/get-runtime.ps1)
+# See docs/BUNDLING.md for exactly what belongs here.
+/runtime/
+
+# Installer / staging build output
+/staging/
+/dist-installer/
+*.exe
+*.msi
+
+# Local audit logs and runtime state
+/logs/
+audit.jsonl
+
+# Local config copies (config.example.toml IS committed; real ones may not be)
+/config.toml
+
+# Editor noise
+.idea/
+.vscode/
+*.swp
+*~
