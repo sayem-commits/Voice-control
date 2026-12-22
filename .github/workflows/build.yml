@@ -85,6 +85,8 @@ jobs:
       - name: Smoke test portable staging build
         shell: pwsh
         run: |
+          $exe = ".\staging\voice-control.exe"
+          $auditPath = Join-Path $env:RUNNER_TEMP "audit.jsonl"
           function Check-Exe($label, $expected, $arguments) {
             Write-Host "--- smoke: $label"
             $prevEap = $ErrorActionPreference
@@ -94,21 +96,31 @@ jobs:
             $ErrorActionPreference = $prevEap
             Write-Host $out
             if ($code -ne $expected) {
-              $msg = "$label : exit $code, expected $expected"
-              Write-Host "::error title=Smoke test failed::$($msg -replace '%', '%25' -replace "`r|`n", ' ')"
-              throw $msg
+              throw "$label : exit $code, expected $expected; output: $($out.Substring(0, [Math]::Min(300, $out.Length)) -replace "`r|`n", ' ')"
             }
           }
-          $exe = ".\staging\voice-control.exe"
-          Check-Exe "--version" 0 @("--version")
-          Check-Exe "--list-commands" 0 @("--list-commands")
-          Check-Exe "simulate open chrome" 0 @("--simulate-text", "open chrome", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
-          Check-Exe "simulate scroll down" 0 @("--simulate-text", "scroll down", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
-          Check-Exe "simulate open spotify (rejected)" 3 @("--simulate-text", "open spotify", "--dry-run", "--audit-log", "$env:RUNNER_TEMP\audit.jsonl")
-          $audit = Get-Content "$env:RUNNER_TEMP\audit.jsonl" -Raw
-          if ($audit -notmatch '"intent":"open_app"') { throw "audit log missing open_app decision" }
-          if ($audit -notmatch '"outcome":"no_match"') { throw "audit log missing no_match decision" }
-          Write-Host "Portable smoke tests passed."
+          try {
+            Check-Exe "--version" 0 @("--version")
+            Check-Exe "--list-commands" 0 @("--list-commands")
+            Check-Exe "simulate open chrome" 0 @("--simulate-text", "open chrome", "--dry-run", "--audit-log", $auditPath)
+            Check-Exe "simulate scroll down" 0 @("--simulate-text", "scroll down", "--dry-run", "--audit-log", $auditPath)
+            Check-Exe "simulate open spotify (rejected)" 3 @("--simulate-text", "open spotify", "--dry-run", "--audit-log", $auditPath)
+            $auditExists = Test-Path $auditPath
+            $auditLen = if ($auditExists) { (Get-Item $auditPath).Length } else { -1 }
+            $audit = if ($auditExists) { Get-Content $auditPath -Raw } else { "" }
+            $preview = ($audit.Substring(0, [Math]::Min(300, $audit.Length)) -replace "`r|`n", ' ')
+            if ($audit -notmatch '"intent":"open_app"') {
+              throw "audit log missing open_app decision (exists=$auditExists len=$auditLen preview: $preview)"
+            }
+            if ($audit -notmatch '"outcome":"no_match"') {
+              throw "audit log missing no_match decision (exists=$auditExists len=$auditLen preview: $preview)"
+            }
+            Write-Host "Portable smoke tests passed."
+          } catch {
+            $detail = $_.Exception.Message -replace '%', '%25' -replace "`r|`n", ' '
+            Write-Host "::error title=Portable smoke failed::$detail"
+            throw
+          }
 
       - name: Install silently (per-user)
         shell: pwsh
