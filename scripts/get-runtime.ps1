@@ -38,7 +38,7 @@ Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
 $hash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash
 Write-Host "SHA256($zipName) = $hash"
 if ($ExpectedVoskZipSha256 -and $hash -ne $ExpectedVoskZipSha256.ToUpperInvariant()) {
-    throw "SHA256 mismatch for $zipName: got $hash, expected $($ExpectedVoskZipSha256.ToUpperInvariant())"
+    throw "SHA256 mismatch for ${zipName}: got $hash, expected $($ExpectedVoskZipSha256.ToUpperInvariant())"
 }
 
 $extractDir = Join-Path $RedistDir "vosk-extract"
