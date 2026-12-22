@@ -49,7 +49,15 @@ jobs:
         shell: pwsh
         env:
           VOSK_LIB_PATH: ${{ github.workspace }}\runtime\vosk-lib
-        run: cargo build --release --target x86_64-pc-windows-msvc --features windows-live
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "cargo-build.log"
+          cargo build --release --target x86_64-pc-windows-msvc --features windows-live *>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) {
+            $tail = (Get-Content $log -Tail 40) -join "`n"
+            $msg = $tail -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
+            Write-Host "::error title=Release build failed::$msg"
+            exit $LASTEXITCODE
+          }
 
       - name: Stage portable bundle
         shell: pwsh
