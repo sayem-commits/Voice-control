@@ -42,7 +42,10 @@ fn main() {
     }
 
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
-    println!("cargo:rustc-link-lib=vosk");
+    // vosk-sys declares #[link(name = "libvosk")], so the import
+    // library on disk is libvosk.lib; emitting -lvosk here would make
+    // link.exe fail with LNK1181 (cannot open vosk.lib).
+    println!("cargo:rustc-link-lib=libvosk");
 
     // Best effort (local `cargo run` convenience only; the installer and
     // the CI staging step copy the DLLs next to the exe authoritatively):

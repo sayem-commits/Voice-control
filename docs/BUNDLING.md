@@ -95,7 +95,7 @@ cargo build --release --target x86_64-pc-windows-msvc --features windows-live
 ```
 
 `build.rs` (only under `vosk-engine`): emits
-`cargo:rustc-link-search` + `rustc-link-lib=vosk` from
+`cargo:rustc-link-search` + `rustc-link-lib=libvosk` (matching vosk-sys's `#[link(name = "libvosk")]`; the file on disk is `libvosk.lib`) from
 `$VOSK_LIB_PATH`/`runtime\vosk-lib`, warns if `libvosk.lib` is missing,
 and best-effort copies the four DLLs next to the built binary.
 

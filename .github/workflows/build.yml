@@ -53,7 +53,9 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP "cargo-build.log"
           cargo build --release --target x86_64-pc-windows-msvc --features windows-live *>&1 | Tee-Object -FilePath $log
           if ($LASTEXITCODE -ne 0) {
-            $tail = (Get-Content $log -Tail 40) -join "`n"
+            $errLines = Select-String -Path $log -Pattern 'error(\[|:)|LINK|fatal|LNK[0-9]+' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+            $tail = ($errLines -join "`n")
+            if (-not $tail) { $tail = (Get-Content $log -Tail 20) -join "`n" }
             $msg = $tail -replace '%', '%25' -replace "`r`n", '%0A' -replace "`n", '%0A' -replace "`r", '%0D'
             Write-Host "::error title=Release build failed::$msg"
             exit $LASTEXITCODE
