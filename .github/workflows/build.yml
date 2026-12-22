@@ -115,6 +115,12 @@ jobs:
             if ($audit -notmatch '"outcome":"no_match"') {
               throw "audit log missing no_match decision (exists=$auditExists len=$auditLen preview: $preview)"
             }
+            # GH's pwsh wrapper propagates $LASTEXITCODE as the step
+            # result; the rejected simulate above left it at 3, which
+            # would fail the step despite all checks passing. Reset
+            # it with a clean exit-0 invocation.
+            & $exe --version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "exit-code reset check failed" }
             Write-Host "Portable smoke tests passed."
           } catch {
             $detail = $_.Exception.Message -replace '%', '%25' -replace "`r|`n", ' '
