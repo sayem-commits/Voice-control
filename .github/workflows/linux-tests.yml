@@ -1,0 +1,39 @@
+name: linux-tests
+
+# Fast verification of the dependency-free core (router, config,
+# gate, audit, executor policy, resampler) on Linux. The Windows
+# feature build is exercised by build-windows.yml.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy (core, warnings denied)
+        run: cargo clippy --no-default-features --all-targets -- -D warnings
+
+      - name: Tests (core)
+        run: cargo test --no-default-features
+
+      - name: Build (core binary)
+        run: cargo build --no-default-features
+
+      - name: Binary smoke tests
+        run: |
+          ./target/debug/voice-control --version
+          ./target/debug/voice-control --simulate-text "open chrome" --dry-run --audit-log /tmp/audit.jsonl
+          ./target/debug/voice-control --simulate-text "back" --dry-run --audit-log /tmp/audit.jsonl
