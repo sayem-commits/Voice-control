@@ -147,7 +147,8 @@ mod imp {
         fn PostQuitMessage(exit_code: i32);
         fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: i32) -> i32;
         fn UnregisterHotKey(hwnd: Hwnd, id: i32) -> i32;
-        fn Shell_NotifyIconW(op: u32, data: *mut NotifyIconDataW) -> i32;
+        // NOTE: Shell_NotifyIconW lives in shell32.lib, not user32.lib —
+        // it is declared in the separate shell32 block below.
         fn LoadIconW(instance: Hinstance, icon_name: *const u16) -> *mut c_void;
         fn CreatePopupMenu() -> Hmenu;
         fn AppendMenuW(menu: Hmenu, flags: u32, item_id: usize, text: *const u16) -> i32;
@@ -168,6 +169,11 @@ mod imp {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetModuleHandleW(module_name: *const u16) -> Hinstance;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn Shell_NotifyIconW(op: u32, data: *mut NotifyIconDataW) -> i32;
     }
 
     fn wide(s: &str) -> Vec<u16> {
